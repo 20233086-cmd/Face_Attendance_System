@@ -1,44 +1,44 @@
-let stream = null;
-const video = document.getElementById('webcam');
-const canvas = document.getElementById('snapshot');
+// [Thành viên 4] Điều khiển webcam bằng HTML5 MediaDevices API
 
-// Bật Webcam
+let currentStream = null;
+
 async function startCamera() {
+    const video = document.getElementById("webcam");
     try {
-        stream = await navigator.mediaDevices.getUserMedia({ 
-            video: { width: 640, height: 480, facingMode: "user" }, 
-            audio: false 
+        currentStream = await navigator.mediaDevices.getUserMedia({
+            video: { width: 640, height: 480 },
+            audio: false,
         });
-        video.srcObject = stream;
-        console.log("Camera đã khởi động.");
+        video.srcObject = currentStream;
+        return true;
     } catch (err) {
-        alert("Không thể truy cập Webcam: " + err.message);
+        console.error("Không thể truy cập camera:", err);
+        alert("Không thể truy cập camera. Vui lòng cấp quyền truy cập.");
+        return false;
     }
 }
 
-// Tắt Webcam
 function stopCamera() {
-    if (stream) {
-        stream.getTracks().forEach(track => track.stop());
-        video.srcObject = null;
-        console.log("Đã tắt camera.");
+    if (currentStream) {
+        currentStream.getTracks().forEach((track) => track.stop());
+        currentStream = null;
     }
 }
 
-// Chụp ảnh từ khung hình video hiện tại (trả về File/Blob dạng JPEG)
-function captureFrameBlob() {
+/**
+ * Chụp 1 khung hình hiện tại từ video -> trả về Blob ảnh JPEG.
+ * Dùng Promise để dễ `await` khi gọi ở app.js.
+ */
+function captureFrame() {
     return new Promise((resolve) => {
-        if (!stream) resolve(null);
-        
-        const context = canvas.getContext('2d');
-        canvas.width = video.videoWidth || 640;
-        canvas.height = video.videoHeight || 480;
-        
+        const video = document.getElementById("webcam");
+        const canvas = document.createElement("canvas");
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+
+        const context = canvas.getContext("2d");
         context.drawImage(video, 0, 0, canvas.width, canvas.height);
-        
-        // Xuất ảnh ra định dạng Blob JPEG
-        canvas.toBlob((blob) => {
-            resolve(blob);
-        }, 'image/jpeg', 0.85);
+
+        canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.92);
     });
 }

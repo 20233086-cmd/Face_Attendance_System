@@ -1,60 +1,72 @@
-# SQL thuần, backup cho ai không dùng ORM
-CREATE DATABASE IF NOT EXISTS attendance_db
-  CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+-- ============================================
+-- Face Attendance System - MySQL Schema
+-- Chạy file này nếu muốn tạo DB thủ công thay vì
+-- để SQLAlchemy tự sinh bảng qua Base.metadata.create_all()
+-- ============================================
 
-USE attendance_db;
+CREATE DATABASE IF NOT EXISTS face_attendance
+    CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
--- Bảng Lớp học
-CREATE TABLE IF NOT EXISTS classes (
+USE face_attendance;
+
+-- ---------- Bảng Lớp học ----------
+CREATE TABLE classes (
     id INT AUTO_INCREMENT PRIMARY KEY,
-    class_code VARCHAR(50) NOT NULL UNIQUE,
-    class_name VARCHAR(255) NOT NULL,
+    class_code VARCHAR(20) NOT NULL UNIQUE,
+    class_name VARCHAR(100) NOT NULL,
+    subject_name VARCHAR(100),
+    teacher_name VARCHAR(100),
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
+) ENGINE=InnoDB;
 
--- Bảng Sinh viên
-CREATE TABLE IF NOT EXISTS students (
+-- ---------- Bảng Sinh viên ----------
+CREATE TABLE students (
     id INT AUTO_INCREMENT PRIMARY KEY,
-    student_code VARCHAR(50) NOT NULL UNIQUE,
-    full_name VARCHAR(255) NOT NULL,
+    student_code VARCHAR(20) NOT NULL UNIQUE,   -- dùng làm ID trong ChromaDB
+    full_name VARCHAR(100) NOT NULL,
+    email VARCHAR(100) UNIQUE,
+    phone VARCHAR(15),
+    avatar_path VARCHAR(255),
+    is_face_registered TINYINT DEFAULT 0,        -- 0/1: đã có vector trong ChromaDB chưa
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- ---------- Bảng trung gian Sinh viên <-> Lớp ----------
+CREATE TABLE student_classes (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
     class_id INT NOT NULL,
-    face_registered BOOLEAN DEFAULT FALSE,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
-);
-
--- Bảng Camera
-CREATE TABLE IF NOT EXISTS cameras (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    camera_code VARCHAR(50) NOT NULL UNIQUE,
-    name VARCHAR(255) NOT NULL,
-    location VARCHAR(255) NULL,
-    is_active BOOLEAN DEFAULT TRUE,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
-
--- Bảng Điểm danh
-CREATE TABLE IF NOT EXISTS attendances (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    student_id INT NULL,
-    camera_id INT NULL,
-    status ENUM('present', 'unknown') NOT NULL DEFAULT 'present',
-    similarity_score FLOAT NULL,
-    image_path VARCHAR(500) NULL,
-    checkin_time DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
-    FOREIGN KEY (camera_id) REFERENCES cameras(id) ON DELETE SET NULL
-);
+    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE,
+    UNIQUE KEY uq_student_class (student_id, class_id)
+) ENGINE=InnoDB;
 
--- Dữ liệu mẫu
-INSERT IGNORE INTO classes (class_code, class_name) VALUES
-    ('CNTT-K17', 'Công nghệ thông tin K17');
+-- ---------- Bảng Buổi điểm danh ----------
+CREATE TABLE attendance_sessions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    class_id INT NOT NULL,
+    session_date DATE NOT NULL,
+    start_time DATETIME,
+    end_time DATETIME,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE,
+    UNIQUE KEY uq_class_session_date (class_id, session_date)
+) ENGINE=InnoDB;
 
-INSERT IGNORE INTO students (student_code, full_name, class_id) VALUES
-    ('SV001', 'Nguyễn Văn An', (SELECT id FROM classes WHERE class_code = 'CNTT-K17')),
-    ('SV002', 'Trần Thị Bình', (SELECT id FROM classes WHERE class_code = 'CNTT-K17')),
-    ('SV003', 'Lê Hoàng Nam', (SELECT id FROM classes WHERE class_code = 'CNTT-K17'));
+-- ---------- Bảng Lịch sử điểm danh ----------
+CREATE TABLE attendance_logs (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    session_id INT NOT NULL,
+    student_id INT NOT NULL,
+    checkin_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+    status ENUM('present', 'late', 'absent') DEFAULT 'present',
+    confidence_score FLOAT,           -- độ tương đồng cosine từ ChromaDB
+    snapshot_path VARCHAR(255),       -- ảnh chụp lúc điểm danh (phục vụ audit)
+    FOREIGN KEY (session_id) REFERENCES attendance_sessions(id) ON DELETE CASCADE,
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+    UNIQUE KEY uq_session_student (session_id, student_id)  -- chống điểm danh trùng
+) ENGINE=InnoDB;
 
-INSERT IGNORE INTO cameras (camera_code, name, location) VALUES
-    ('CAM-01', 'Camera cổng chính', 'Phòng A101'),
-    ('CAM-02', 'Camera hành lang', 'Phòng A102');
+-- ---------- Index phục vụ tra cứu nhanh ----------
+CREATE INDEX idx_attendance_logs_checkin ON attendance_logs(checkin_time);
+CREATE INDEX idx_student_full_name ON students(full_name);

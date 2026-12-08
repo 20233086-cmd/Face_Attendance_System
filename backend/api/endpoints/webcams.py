@@ -1,41 +1,29 @@
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+"""[Thành viên 3 + TV4] API phụ trợ cho webcam / test nhanh model detection"""
 
-from backend.core.database import get_db
-from backend.core.security import verify_api_key
-from backend.db.models import Camera
-from backend.db.schemas import CameraCreate, CameraOut, CameraUpdateStatus
+from fastapi import APIRouter, UploadFile, File, HTTPException
+import numpy as np
+import cv2
 
-router = APIRouter(prefix="/api/v1/webcams", tags=["Webcams"])
+from backend.ai.detector import FaceDetector
 
+router = APIRouter(prefix="/webcam", tags=["Webcam"])
 
-@router.post("", response_model=CameraOut, dependencies=[Depends(verify_api_key)], summary="Đăng ký camera mới")
-def register_camera(payload: CameraCreate, db: Session = Depends(get_db)):
-    if db.query(Camera).filter(Camera.camera_code == payload.camera_code).first():
-        raise HTTPException(status_code=400, detail="Mã camera đã tồn tại")
-    camera = Camera(**payload.model_dump())
-    db.add(camera)
-    db.commit()
-    db.refresh(camera)
-    return camera
+detector = FaceDetector()
 
 
-@router.get("", response_model=list[CameraOut], summary="Danh sách camera")
-def list_cameras(db: Session = Depends(get_db)):
-    return db.query(Camera).all()
+@router.post("/detect-only")
+async def detect_only(file: UploadFile = File(...)):
+    """
+    Endpoint debug: chỉ chạy detection, trả về bbox để TV4 vẽ khung
+    lên preview webcam (không chạy recognition, không ghi DB).
+    Hữu ích khi test model detection độc lập trước khi ghép luồng đầy đủ.
+    """
+    contents = await file.read()
+    nparr = np.frombuffer(contents, np.uint8)
+    img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
+    if img is None:
+        raise HTTPException(status_code=400, detail="Ảnh không hợp lệ")
 
-@router.patch(
-    "/{camera_code}/status",
-    response_model=CameraOut,
-    dependencies=[Depends(verify_api_key)],
-    summary="Bật/tắt camera",
-)
-def update_camera_status(camera_code: str, payload: CameraUpdateStatus, db: Session = Depends(get_db)):
-    camera = db.query(Camera).filter(Camera.camera_code == camera_code).first()
-    if not camera:
-        raise HTTPException(status_code=404, detail="Không tìm thấy camera")
-    camera.is_active = payload.is_active
-    db.commit()
-    db.refresh(camera)
-    return camera
+    _, bboxes = detector.detect_and_crop(img)
+    return {"face_count": len(bboxes), "bboxes": bboxes}

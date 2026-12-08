@@ -1,47 +1,52 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
 import os
-from pathlib import Path
-from dotenv import load_dotenv
 
-# backend/core/config.py -> parent (core) -> parent (backend) -> parent (project root)
-BASE_DIR = Path(__file__).resolve().parent.parent.parent
-load_dotenv(BASE_DIR / ".env")
+class Settings(BaseSettings):
+    """
+    Đọc cấu hình từ file .env (xem .env.example).
+    Không hardcode mật khẩu / secret trực tiếp trong code.
+    """
 
+    PROJECT_NAME: str = "Face Attendance System"
+    API_V1_PREFIX: str = "/api/v1"
 
-class Settings:
-    # --- App ---
-    APP_NAME: str = os.getenv("APP_NAME", "Face Attendance System")
-    APP_VERSION: str = "0.1.0"
+    # ----- MySQL -----
+    MYSQL_USER: str = "root"
+    MYSQL_PASSWORD: str = ""
+    MYSQL_HOST: str = "localhost"
+    MYSQL_PORT: int = 3306
+    MYSQL_DB: str = "face_attendance"
 
-    # --- Database (MySQL) ---
-    DB_HOST: str = os.getenv("DB_HOST", "localhost")
-    DB_PORT: str = os.getenv("DB_PORT", "3306")
-    DB_USER: str = os.getenv("DB_USER", "root")
-    DB_PASSWORD: str = os.getenv("DB_PASSWORD", "")
-    DB_NAME: str = os.getenv("DB_NAME", "attendance_db")
+    # ----- Uploads -----
+    UPLOAD_DIR: str = "uploads"
+    STUDENT_IMAGES_DIR: str = os.path.join(UPLOAD_DIR, "students")
+    ATTENDANCE_IMAGES_DIR: str = os.path.join(UPLOAD_DIR, "attendance")
 
     @property
-    def DATABASE_URL(self) -> str:
+    def MYSQL_URL(self) -> str:
         return (
-            f"mysql+pymysql://{self.DB_USER}:{self.DB_PASSWORD}"
-            f"@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}?charset=utf8mb4"
+            f"mysql+pymysql://{self.MYSQL_USER}:{self.MYSQL_PASSWORD}"
+            f"@{self.MYSQL_HOST}:{self.MYSQL_PORT}/{self.MYSQL_DB}"
         )
 
-    # --- Chế độ Mock (Tuần 1: chưa có AI thật -> luôn True) ---
-    MOCK_MODE: bool = os.getenv("MOCK_MODE", "true").lower() == "true"
+    # ----- ChromaDB -----
+    CHROMA_PERSIST_DIR: str = "./chroma_db_data"
+    CHROMA_COLLECTION_NAME: str = "student_faces"
 
-    # --- Bảo mật: API Key dùng cho thiết bị Camera / endpoint quản trị ---
-    API_KEY: str = os.getenv("API_KEY", "dev-secret-key-change-me")
+    # ----- AI -----
+    RECOGNITION_THRESHOLD: float = 0.6  # cosine distance, càng thấp càng giống
+    DETECTION_MODEL: str = "retinaface"  # "retinaface" | "yolov8"
+    EMBEDDING_DIM: int = 512  # ArcFace output size
 
-    # --- AI / Nhận diện ---
-    SIMILARITY_THRESHOLD: float = float(os.getenv("SIMILARITY_THRESHOLD", "0.4"))
-    VECTOR_DIM: int = int(os.getenv("VECTOR_DIM", "512"))  # ArcFace embedding 512 chiều
+    # ----- CORS -----
+    CORS_ORIGINS: str = "http://localhost:5500,http://127.0.0.1:5500"
 
-    # --- Upload ảnh ---
-    UPLOAD_DIR: Path = BASE_DIR / os.getenv("UPLOAD_DIR", "uploads")
-
-    # --- CORS (Frontend gọi API) ---
-    CORS_ORIGINS: list[str] = os.getenv("CORS_ORIGINS", "*").split(",")
+    # ✅ Cho phép tự động bỏ qua các biến thừa trong .env mà không quăng lỗi
+    model_config = SettingsConfigDict(
+        env_file=".env", 
+        env_file_encoding="utf-8",
+        extra="ignore"
+    )
 
 
 settings = Settings()
-settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)

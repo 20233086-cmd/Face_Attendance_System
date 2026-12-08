@@ -1,0 +1,9 @@
+FACE ATTENDANCE - CHAY TAI 127.0.0.1:8000
+
+1. Mo Terminal tai thu muc goc project.
+2. Kich hoat moi truong ao (neu co): .\venv\Scripts\Activate.ps1
+3. Chay duy nhat lenh:
+   python -m uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
+4. Truy cap: http://127.0.0.1:8000
+
+Luu y: Khong chay Vite/dev server hoac mo file HTML truc tiep.

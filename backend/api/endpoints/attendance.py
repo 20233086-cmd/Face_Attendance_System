@@ -1,120 +1,247 @@
-import random
-import shutil
-import uuid
-from datetime import datetime, timezone
-from pathlib import Path
+"""[Leader tích hợp + TV3] API Điểm danh & Lớp học"""
 
-from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException
+from datetime import date
+from fastapi import APIRouter, UploadFile, File, Depends, HTTPException, Form, status
 from sqlalchemy.orm import Session
+import numpy as np
+import cv2
 
-from backend.core.config import settings
 from backend.core.database import get_db
-from backend.core.security import verify_api_key
-from backend.db.models import Attendance, AttendanceStatus, Camera
-from backend.db.schemas import AttendanceCheckinResponse, AttendanceOut
+from backend.core.security import get_current_user  # ✅ Xác thực JWT Token
+from backend.db import crud
+from backend.db.models import Class, User
+from backend.ai.detector import FaceDetector
+from backend.ai.recognizer import FaceRecognizer
+from backend.ai.vector_store import chroma_manager
 
-router = APIRouter(prefix="/api/v1/attendance", tags=["Attendance"])
+router = APIRouter(tags=["Attendance & Classes"])
 
-# Danh sách sinh viên mock để trả về xoay vòng (khớp dữ liệu mẫu trong schema.sql)
-_MOCK_STUDENTS = [
-    {"student_code": "SV001", "full_name": "Nguyễn Văn An", "class_name": "CNTT-K17"},
-    {"student_code": "SV002", "full_name": "Trần Thị Bình", "class_name": "CNTT-K17"},
-    {"student_code": "SV003", "full_name": "Lê Hoàng Nam", "class_name": "CNTT-K17"},
-]
-
-
-def _save_upload(image: UploadFile) -> str:
-    """Lưu ảnh gửi lên vào thư mục uploads/, trả về đường dẫn đã lưu."""
-    ext = Path(image.filename).suffix or ".jpg"
-    filename = f"{uuid.uuid4().hex}{ext}"
-    dest_path = settings.UPLOAD_DIR / filename
-    with dest_path.open("wb") as f:
-        shutil.copyfileobj(image.file, f)
-    return str(dest_path)
+# 🛑 Khởi tạo AI Model 1 lần duy nhất khi Server khởi động
+detector = FaceDetector()
+recognizer = FaceRecognizer()
 
 
-@router.post(
-    "/checkin",
-    response_model=AttendanceCheckinResponse,
-    summary="[MOCK] Điểm danh khuôn mặt",
-    description=(
-        "API giả lập (Mock) dùng cho Tuần 1. Chưa nhận diện khuôn mặt thật — "
-        "chỉ trả về JSON mẫu đúng cấu trúc thật để Frontend dựng UI trước, "
-        "và để TV1/TV2 biết trước format response cần khớp khi ghép nối ở Tuần 2."
-    ),
-    dependencies=[Depends(verify_api_key)],
-)
-def mock_checkin(
-    image: UploadFile = File(..., description="Frame ảnh chụp từ Camera"),
-    camera_code: str = Form(..., description="Mã camera, VD: CAM-01"),
+@router.post("/attendance/check-in")
+async def check_in(
+    class_id: int = Form(...),
+    file: UploadFile = File(...),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
-    if not image.content_type or not image.content_type.startswith("image/"):
-        raise HTTPException(status_code=400, detail="File tải lên phải là ảnh")
+    contents = await file.read()
+    nparr = np.frombuffer(contents, np.uint8)
+    img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
-    image_path = _save_upload(image)
-    camera = db.query(Camera).filter(Camera.camera_code == camera_code).first()
-    now = datetime.now(timezone.utc)
+    if img is None:
+        raise HTTPException(status_code=400, detail="Ảnh không hợp lệ")
 
-    # Giả lập ngẫu nhiên: ~80% nhận diện thành công, ~20% "người lạ / unknown"
-    is_recognized = random.random() < 0.8
+    cropped_faces, bboxes = detector.detect_and_crop(img)
+    if not cropped_faces:
+        return {"status": "no_face", "message": "Không phát hiện khuôn mặt nào trong ảnh"}
 
-    if is_recognized:
-        student = random.choice(_MOCK_STUDENTS)
-        similarity_score = round(random.uniform(0.15, 0.39), 4)  # < 0.4 => đạt threshold
+    main_face = cropped_faces[0]
+    main_bbox = bboxes[0] if len(bboxes) > 0 else [0, 0, 0, 0]
 
-        record = Attendance(
-            student_id=None,  # dữ liệu mock, chưa có student_id thật
-            camera_id=camera.id if camera else None,
-            status=AttendanceStatus.PRESENT,
-            similarity_score=similarity_score,
-            image_path=image_path,
-        )
-        db.add(record)
-        db.commit()
+    embedding = recognizer.get_embedding(main_face)
+    identified = chroma_manager.identify(embedding)
 
-        return AttendanceCheckinResponse(
-            success=True,
-            status=AttendanceStatus.PRESENT,
-            student_code=student["student_code"],
-            full_name=student["full_name"],
-            class_name=student["class_name"],
-            similarity_score=similarity_score,
-            checkin_time=now,
-            message="Điểm danh thành công (dữ liệu mock).",
+    if identified is None:
+        return {"status": "unknown", "bbox": main_bbox, "message": "Không nhận diện được sinh viên"}
+
+    student_code = identified["student_code"]
+    student = crud.get_student_by_code(db, student_code)
+    
+    if not student:
+        raise HTTPException(
+            status_code=409, 
+            detail="Dữ liệu không đồng bộ: sinh viên không tồn tại trong MySQL"
         )
 
-    similarity_score = round(random.uniform(0.41, 0.7), 4)  # >= 0.4 => không đạt threshold
+    cls = crud.get_class_by_id(db, class_id)
+    if not cls:
+        raise HTTPException(
+            status_code=404, 
+            detail=f"Lớp học id={class_id} không tồn tại!"
+        )
 
-    record = Attendance(
-        student_id=None,
-        camera_id=camera.id if camera else None,
-        status=AttendanceStatus.UNKNOWN,
-        similarity_score=similarity_score,
-        image_path=image_path,
-    )
-    db.add(record)
-    db.commit()
+    session_obj = crud.get_or_create_session(db, class_id=class_id, session_date=date.today())
 
-    return AttendanceCheckinResponse(
-        success=False,
-        status=AttendanceStatus.UNKNOWN,
-        similarity_score=similarity_score,
-        checkin_time=now,
-        message="Không nhận diện được sinh viên (Unknown, dữ liệu mock).",
+    log = crud.create_attendance_log(
+        db,
+        session_id=session_obj.id,
+        student_id=student.id,
+        confidence_score=identified["similarity"],
     )
 
+    if log is None:
+        return {
+            "status": "already_checked_in",
+            "student_code": student.student_code,
+            "name": student.full_name,
+            "bbox": main_bbox,
+            "message": "Sinh viên đã điểm danh trước đó",
+        }
 
-@router.get(
-    "/history",
-    response_model=list[AttendanceOut],
-    summary="Xem lịch sử điểm danh đã ghi nhận",
-)
-def get_attendance_history(limit: int = 50, db: Session = Depends(get_db)):
-    return (
-        db.query(Attendance)
-        .order_by(Attendance.checkin_time.desc())
-        .limit(limit)
+    checkin_time_str = log.checkin_time.strftime("%H:%M:%S %d/%m/%Y") if hasattr(log.checkin_time, 'strftime') else str(log.checkin_time)
+
+    return {
+        "status": "success",
+        "student_code": student.student_code,
+        "name": student.full_name,
+        "bbox": main_bbox,
+        "similarity": round(float(identified["similarity"]), 4),
+        "checkin_time": checkin_time_str,
+    }
+
+
+@router.get("/classes")
+def get_classes(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    classes = db.query(Class).all()
+    return [
+        {
+            "id": c.id,
+            "class_code": c.class_code,
+            "class_name": getattr(c, "class_name", f"Lớp {c.class_code}")
+        }
+        for c in classes
+    ]
+
+
+@router.post("/attendance/auto-check-in-batch")
+async def auto_check_in_batch(
+    class_id: int = Form(...),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    # current_user: User = Depends(get_current_user)
+):
+    contents = await file.read()
+    nparr = np.frombuffer(contents, np.uint8)
+    img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+
+    if img is None:
+        raise HTTPException(status_code=400, detail="Ảnh không hợp lệ")
+
+    cropped_faces, bboxes = detector.detect_and_crop(img)
+    if not cropped_faces:
+        return {"status": "success", "detected_count": 0, "results": []}
+
+    # 1. LẤY DANH SÁCH MSSV THUỘC LỚP NÀY
+    valid_student_codes = crud.get_class_student_codes(db, class_id=class_id)
+
+    # 2. Tạo hoặc lấy phiên điểm danh của ngày hôm nay
+    session_obj = crud.get_or_create_today_session(db, class_id=class_id)
+
+    results = []
+
+    # Duyệt qua từng mặt kèm tọa độ bbox tương ứng
+    for idx, face in enumerate(cropped_faces):
+        raw_bbox = bboxes[idx] if idx < len(bboxes) else [0, 0, 0, 0]
+        bbox = [int(v) for v in raw_bbox]
+
+        try:
+            embedding = recognizer.get_embedding(face)
+            identified = chroma_manager.identify(embedding)
+
+            # --- TRƯỜNG HỢP 1: Người lạ / Distance > Threshold ---
+            if not identified or not identified.get("student_code"):
+                results.append({
+                    "status": "unknown", 
+                    "bbox": bbox,
+                    "message": "Người lạ / Chưa đăng ký"
+                })
+                continue
+
+            student_code = identified["student_code"]
+
+            # --- TRƯỜNG HỢP 2: Sinh viên thuộc lớp khác (KHÔNG thuộc class_id này) ---
+            if student_code not in valid_student_codes:
+                results.append({
+                    "status": "not_in_class",
+                    "student_code": student_code,
+                    "bbox": bbox,
+                    "message": f"Sinh viên {student_code} không thuộc lớp này!"
+                })
+                continue
+
+            student = crud.get_student_by_code(db, student_code)
+
+            # --- TRƯỜNG HỢP 3: Chưa tạo thông tin trong MySQL ---
+            if not student:
+                results.append({
+                    "status": "not_in_mysql", 
+                    "student_code": student_code, 
+                    "bbox": bbox,
+                    "message": f"Mã {student_code} chưa tạo trong MySQL"
+                })
+                continue
+
+            # --- TRƯỜNG HỢP 4: Ghi log điểm danh vào DB ---
+            log = crud.create_attendance_log(
+                db,
+                session_id=session_obj.id,
+                student_id=student.id,
+                confidence_score=identified["similarity"],
+            )
+
+            # Đã điểm danh trước đó trong session này
+            if log is None:
+                results.append({
+                    "status": "already_checked_in",
+                    "student_code": student.student_code,
+                    "name": student.full_name,
+                    "bbox": bbox,
+                    "message": "Đã điểm danh trước đó trong buổi học này"
+                })
+            # Điểm danh thành công
+            else:
+                checkin_time_str = log.checkin_time.strftime("%H:%M:%S") if hasattr(log.checkin_time, 'strftime') else str(log.checkin_time)
+                results.append({
+                    "status": "success",
+                    "student_code": student.student_code,
+                    "name": student.full_name,
+                    "bbox": bbox,
+                    "similarity": round(float(identified["similarity"]), 4),
+                    "checkin_time": checkin_time_str,
+                    "message": "Điểm danh thành công"
+                })
+
+        except Exception as e:
+            continue
+
+    return {
+        "status": "success",
+        "detected_count": len(cropped_faces),
+        "results": results
+    }
+
+@router.get("/attendance/history")
+def get_attendance_history(
+    class_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    session_obj = crud.get_or_create_session(db, class_id=class_id, session_date=date.today())
+    
+    logs = (
+        db.query(crud.models.AttendanceLog, crud.models.Student)
+        .join(crud.models.Student, crud.models.AttendanceLog.student_id == crud.models.Student.id)
+        .filter(crud.models.AttendanceLog.session_id == session_obj.id)
+        .order_by(crud.models.AttendanceLog.checkin_time.desc())
         .all()
     )
 
+    history = []
+    for log, student in logs:
+        time_str = log.checkin_time.strftime("%H:%M:%S %d/%m/%Y") if hasattr(log.checkin_time, 'strftime') else str(log.checkin_time)
+        history.append({
+            "student_code": student.student_code,
+            "full_name": student.full_name,
+            "checkin_time": time_str,
+            "confidence": f"{round(float(log.confidence_score) * 100, 1)}%" if log.confidence_score else "N/A",
+            "status": "Có mặt"
+        })
+
+    return history

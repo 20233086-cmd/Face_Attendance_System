@@ -1,65 +1,401 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Hệ Thống Điểm Danh Khuôn Mặt</title>
-    <link rel="stylesheet" href="css/style.css">
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hệ thống Quản lý & Điểm danh Giáo viên</title>
+    <link rel="stylesheet" href="/css/style.css" />
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: Arial, sans-serif; }
+        body { display: flex; height: 100vh; background: #f4f6f9; }
+        
+        /* Sidebar bên trái */
+        .sidebar { width: 250px; background: #2c3e50; color: #fff; padding: 20px; display: flex; flex-direction: column; }
+        .sidebar h2 { font-size: 18px; margin-bottom: 30px; text-align: center; color: #4ea8de; }
+        .nav-btn { background: none; border: none; color: #ecf0f1; padding: 12px 15px; text-align: left; width: 100%; font-size: 15px; cursor: pointer; border-radius: 5px; margin-bottom: 8px; }
+        .nav-btn.active, .nav-btn:hover { background: #34495e; color: #38ef7d; font-weight: bold; }
+        .logout-btn { margin-top: auto; background: #e74c3c; color: white; border: none; padding: 10px; border-radius: 5px; cursor: pointer; }
+
+        /* Main Content bên phải */
+        .main-content { flex: 1; padding: 25px; overflow-y: auto; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+
+        /* Layout 2 cột cho TAB Điểm danh Camera */
+        .camera-container {
+            display: flex;
+            gap: 20px;
+            align-items: flex-start;
+            width: 100%;
+        }
+
+        /* Cột bên trái: Video Camera (Mở rộng to) */
+        .camera-left {
+            flex: 2;
+            display: flex;
+            flex-direction: column;
+        }
+
+        #webcam {
+            width: 100%;
+            height: 500px;
+            object-fit: cover;
+            border-radius: 10px;
+            background: #000;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        }
+
+        /* Cột bên phải: Trạng thái & Nhật ký Quét */
+        .camera-right {
+            flex: 1;
+            background: #fff;
+            padding: 18px;
+            border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+            min-height: 500px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .status-box {
+            padding: 12px 15px;
+            border-radius: 6px;
+            background: #f8f9fa;
+            border-left: 4px solid #3498db;
+            margin-bottom: 15px;
+            font-weight: bold;
+            font-size: 14px;
+            color: #2c3e50;
+        }
+
+        /* Danh sách log nhận diện realtime bên phải */
+        .attendance-log-list {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            max-height: 380px;
+            overflow-y: auto;
+            flex: 1;
+        }
+
+        .attendance-log-list li {
+            padding: 10px;
+            border-bottom: 1px solid #eee;
+            font-size: 13px;
+            line-height: 1.4;
+            color: #27ae60;
+            font-weight: 500;
+        }
+
+        .attendance-log-list li.error {
+            color: #e74c3c;
+        }
+    </style>
 </head>
 <body>
-    <header>
-        <h1>DASHBOARD ĐIỂM DANH REALTIME</h1>
-    </header>
 
-    <main class="container">
-        <!-- Khối hiển thị Webcam -->
-        <section class="camera-card">
-            <h2>Luồng Camera</h2>
-            <div class="video-container">
-                <video id="webcam" autoplay playsinline muted></video>
-                <canvas id="snapshot" style="display: none;"></canvas>
-            </div>
+    <!-- Sidebar Điều hướng -->
+    <aside class="sidebar">
+        <h2>👨‍🏫 GIÁO VIÊN PANEL</h2>
+        <button class="nav-btn active" onclick="switchTab('checkinTab')">📸 Điểm danh Camera</button>
+        <button class="nav-btn" onclick="switchTab('classTab')">🏫 Quản lý Lớp học</button>       
+        <button class="nav-btn" onclick="switchTab('studentTab')">👨‍🎓 Quản lý Sinh viên</button>
+        <button class="nav-btn" onclick="switchTab('reportTab')">📊 Lịch sử & Báo cáo</button>
+        <button class="logout-btn" onclick="logout()">🚪 Đăng xuất</button>
+    </aside>
 
-            <!-- Backend (TV3) yêu cầu camera_code bắt buộc khi gửi checkin -->
-            <label for="camera-select" class="camera-select-label">Camera đang dùng:</label>
-            <select id="camera-select">
-                <option value="CAM-01">CAM-01 - Phòng A101</option>
-                <option value="CAM-02">CAM-02 - Phòng A102</option>
-            </select>
+    <!-- Nội dung chính -->
+    <main class="main-content">
+        
+        <!-- TAB 1: Màn hình Điểm danh Camera (Chia 2 Cột) -->
+        <section id="checkinTab" class="tab-content active">
+            <h2 style="margin-bottom: 15px;">📸 Điểm danh Trực tiếp</h2>
+            
+            <div class="camera-container">
+                <!-- CỘT TRÁI: KHUNG VIDEO VÀ NÚT ĐIỀU KHIỂN -->
+                <!-- CỘT TRÁI: KHUNG VIDEO VÀ NÚT ĐIỀU KHIỂN -->
+                <div class="camera-left">
+                    <!-- Khối bọc để canvas đè chính xác lên video -->
+                    <div style="position: relative; width: 100%; height: 500px;">
+                        <video id="webcam" autoplay playsinline style="width: 100%; height: 100%; object-fit: cover; border-radius: 10px; background: #000; position: absolute; top: 0; left: 0;"></video>
+                        
+                        <!-- Canvas dùng để vẽ khung nhận diện mặt -->
+                        <canvas id="overlayCanvas" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; border-radius: 10px;"></canvas>
+                    </div>
+                    
+                    <div class="controls" style="margin-top: 15px; display: flex; gap: 10px;">
+                        <select id="classSelect" style="flex: 1; padding: 10px; border-radius: 5px; border: 1px solid #ccc;">
+                            <option value="">-- Chọn lớp học --</option>
+                        </select>
+                        <button id="startBtn" style="padding: 10px 20px; cursor: pointer; border-radius: 5px; background: #3498db; color: white; border: none; font-weight: bold;">Bật Camera</button>
+                        <button id="checkinBtn" disabled style="padding: 10px 20px; cursor: pointer; border-radius: 5px; background: #2ecc71; color: white; border: none; font-weight: bold;">Bắt đầu Quét Tự Động</button>
+                    </div>
+                </div>
 
-            <!-- Bỏ onclick trực tiếp: việc gắn sự kiện được xử lý tập trung trong app.js
-                 để tránh chạy 2 lần / race condition giữa bật camera và bắt đầu vòng lặp checkin -->
-            <div class="controls">
-                <button id="btn-start">Bật Camera</button>
-                <button id="btn-stop">Tắt Camera</button>
+                <!-- CỘT PHẢI: TRẠNG THÁI VÀ NHẬT KÝ ĐIỂM DANH REALTIME -->
+                <div class="camera-right">
+                    <h3 style="margin-bottom: 12px; font-size: 16px; color: #2c3e50;">📌 Trạng thái Hệ thống</h3>
+                    
+                    <!-- Dòng trạng thái thông báo -->
+                    <div class="status-box">
+                        <p id="statusText" class="status">Sẵn sàng. Vui lòng bật camera và chọn lớp!</p>
+                        <p id="timerDisplay" style="margin-top: 8px; color: #e67e22; font-size: 15px; font-weight: bold;"></p>
+                    </div>
+
+                    <h4 style="font-size: 14px; margin-bottom: 8px; color: #555;">Ghi nhận vừa quét:</h4>
+                    <ul id="attendanceList" class="attendance-log-list">
+                        <!-- Log điểm danh dạng danh sách sẽ nhảy vào đây -->
+                    </ul>
+                </div>
             </div>
         </section>
 
-        <!-- Khối kết quả nhận diện & bảng điểm danh -->
-        <section class="result-card">
-            <h2>Kết Quả Nhận Diện</h2>
-            <div id="status-box" class="status idle">Đang chờ nhận diện...</div>
+        <!-- TAB 3: Quản lý Lớp học -->
+        <section id="classTab" class="tab-content" style="display: none;">
+            <h2>🏫 Quản lý Lớp học</h2>
+            <p style="margin-top: 5px; color: #666; margin-bottom: 20px;">
+                Thêm mới, chỉnh sửa thông tin hoặc tìm kiếm danh sách các lớp học trong hệ thống.
+            </p>
 
-            <h3>Lịch sử điểm danh</h3>
-            <table id="attendance-table">
-                <thead>
-                    <tr>
-                        <th>Thời gian</th>
-                        <th>Mã SV</th>
-                        <th>Họ và Tên</th>
-                        <th>Lớp</th>
-                        <th>Trạng thái</th>
-                    </tr>
-                </thead>
-                <tbody id="attendance-list">
-                    <!-- Dữ liệu sẽ đổ vào đây -->
-                </tbody>
-            </table>
+            <!-- Form Thêm / Cập nhật Lớp học -->
+            <div style="background: #ffffff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 25px;">
+                <h3 id="classFormTitle" style="margin-top: 0; margin-bottom: 15px; color: #2c3e50;">➕ Thêm Lớp học Mới</h3>
+                
+                <form id="classForm" onsubmit="handleSaveClass(event)">
+                    <input type="hidden" id="classIdInput">
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 15px; margin-bottom: 15px;">
+                        <div>
+                            <label style="font-weight: bold; display: block; margin-bottom: 5px;">Mã Lớp (*):</label>
+                            <input type="text" id="classCodeInput" required placeholder="VD: DTH123" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                        </div>
+                        <div>
+                            <label style="font-weight: bold; display: block; margin-bottom: 5px;">Tên Lớp (*):</label>
+                            <input type="text" id="classNameInput" required placeholder="VD: Đại học Tin học K18" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                        </div>
+                    </div>
+
+                    <div style="display: flex; gap: 10px; align-items: center;">
+                        <button type="submit" id="saveClassBtn" style="background: #27ae60; color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-weight: bold;">
+                            💾 Lưu Lớp học
+                        </button>
+                        <button type="button" id="cancelEditClassBtn" onclick="resetClassForm()" style="display: none; background: #7f8c8d; color: white; border: none; padding: 10px 15px; border-radius: 4px; cursor: pointer;">
+                            ❌ Hủy
+                        </button>
+                        <span id="classFormStatus" style="font-weight: bold; font-size: 14px;"></span>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Bảng Danh Sách Lớp học -->
+            <div style="background: #ffffff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; flex-wrap: wrap; gap: 10px;">
+                    <h3 style="margin: 0; color: #2c3e50;">📋 Danh sách Lớp học</h3>
+                    
+                    <div style="display: flex; gap: 10px; align-items: center;">
+                        <input type="text" id="searchClassInput" onkeyup="filterClassTable()" placeholder="🔍 Tìm kiếm mã hoặc tên lớp..." style="padding: 7px 12px; border: 1px solid #ccc; border-radius: 4px; min-width: 230px;">
+                        <button onclick="loadClassManagementList()" style="background: #3498db; color: white; border: none; padding: 8px 14px; border-radius: 4px; cursor: pointer; font-weight: bold;">
+                            🔄 Làm mới
+                        </button>
+                    </div>
+                </div>
+
+                <div style="overflow-x: auto;">
+                    <table style="width: 100%; border-collapse: collapse; text-align: left;">
+                        <thead>
+                            <tr style="background-color: #f4f6f7; border-bottom: 2px solid #ddd;">
+                                <th style="padding: 12px;">STT</th>
+                                <th style="padding: 12px;">Mã Lớp</th>
+                                <th style="padding: 12px;">Tên Lớp học</th>
+                                <th style="padding: 12px; text-align: center;">Thao tác</th>
+                            </tr>
+                        </thead>
+                        <tbody id="classTableBody">
+                            <tr>
+                                <td colspan="4" style="text-align: center; padding: 20px; color: #888;">
+                                    Đang tải danh sách lớp học...
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </section>
+
+        <!-- TAB 2: Quản lý Sinh viên -->
+        <section id="studentTab" class="tab-content">
+            <h2>👨‍🎓 Quản lý Sinh viên & Khuôn mặt</h2>
+            <p style="margin-top: 5px; color: #666; margin-bottom: 20px;">
+                Thêm mới sinh viên, tải ảnh khuôn mặt để đăng ký dữ liệu nhận diện.
+            </p>
+
+            <!-- Khối 1: Form Thêm Sinh Viên Mới -->
+            <div style="background: #ffffff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 25px;">
+                <h3 style="margin-top: 0; margin-bottom: 15px; color: #2c3e50;">➕ Thêm Sinh viên Mới</h3>
+                
+                <form id="addStudentForm" onsubmit="handleAddStudent(event)">
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 15px;">
+                        <div>
+                            <label style="font-weight: bold; display: block; margin-bottom: 5px;">Mã Sinh viên (*):</label>
+                            <input type="text" id="studentCodeInput" required placeholder="VD: SV001" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                        </div>
+                        <div>
+                            <label style="font-weight: bold; display: block; margin-bottom: 5px;">Họ và Tên (*):</label>
+                            <input type="text" id="studentNameInput" required placeholder="VD: Nguyễn Văn A" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                        </div>
+                        <div>
+                            <label style="font-weight: bold; display: block; margin-bottom: 5px;">Lớp học (*):</label>
+                            <select id="studentClassSelect" required style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                                <option value="">-- Chọn Lớp --</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="font-weight: bold; display: block; margin-bottom: 5px;">Ảnh khuôn mặt (*):</label>
+                            <input type="file" id="studentImageInput" accept="image/*" required style="width: 100%; padding: 5px; border: 1px solid #ccc; border-radius: 4px;">
+                        </div>
+                    </div>
+
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <button type="submit" id="saveStudentBtn" style="background: #27ae60; color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-weight: bold;">
+                            💾 Đăng ký Sinh viên
+                        </button>
+                        <span id="studentFormStatus" style="font-weight: bold; font-size: 14px;"></span>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Khối 2: Bảng Danh Sách Sinh Viên -->
+            <div style="background: #ffffff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+                    <h3 style="margin: 0; color: #2c3e50;">📋 Danh sách Sinh viên hiện có</h3>
+                    <div style="display: flex; gap: 10px; align-items: center;">
+                        <label style="font-weight: bold;">Lọc theo lớp:</label>
+                        <select id="filterStudentClassSelect" onchange="loadStudentsList()" style="padding: 6px 12px; border: 1px solid #ccc; border-radius: 4px;">
+                            <option value="">-- Tất cả các lớp --</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div style="overflow-x: auto;">
+                    <table style="width: 100%; border-collapse: collapse; text-align: left;">
+                        <thead>
+                            <tr style="background-color: #f4f6f7; border-bottom: 2px solid #ddd;">
+                                <th style="padding: 12px;">STT</th>
+                                <th style="padding: 12px;">Mã SV</th>
+                                <th style="padding: 12px;">Họ và Tên</th>
+                                <th style="padding: 12px;">Lớp</th>
+                                <th style="padding: 12px;">Ảnh mẫu</th>
+                                <th style="padding: 12px;">Thao tác</th>
+                            </tr>
+                        </thead>
+                        <tbody id="studentTableBody">
+                            <tr>
+                                <td colspan="6" style="text-align: center; padding: 20px; color: #888;">
+                                    Đang tải danh sách sinh viên...
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 3: Báo cáo & Lịch sử -->
+        <section id="reportTab" class="tab-content">
+            <h2>📊 Báo cáo & Lịch sử Điểm danh</h2>
+            <p style="color: #666; margin-bottom: 15px;">Xem danh sách sinh viên đã điểm danh trong buổi học hôm nay.</p>
+            
+            <!-- Bộ lọc theo lớp -->
+            <div style="display: flex; gap: 10px; margin-bottom: 20px; align-items: center;">
+                <select id="reportClassSelect" onchange="loadAttendanceHistory()" style="padding: 10px; border-radius: 5px; border: 1px solid #ccc; min-width: 250px;">
+                    <option value="">-- Chọn lớp để xem lịch sử --</option>
+                </select>
+                <button onclick="loadAttendanceHistory()" style="padding: 10px 18px; background: #27ae60; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold;">
+                    🔄 Tải lại
+                </button>
+            </div>
+
+            <!-- Bảng danh sách điểm danh -->
+            <div style="background: white; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); overflow: hidden;">
+                <table style="width: 100%; border-collapse: collapse; text-align: left;">
+                    <thead style="background: #2c3e50; color: white;">
+                        <tr>
+                            <th style="padding: 12px 15px;">STT</th>
+                            <th style="padding: 12px 15px;">Mã Sinh Viên</th>
+                            <th style="padding: 12px 15px;">Họ và Tên</th>
+                            <th style="padding: 12px 15px;">Thời gian điểm danh</th>
+                            <th style="padding: 12px 15px;">Độ chính xác</th>
+                            <th style="padding: 12px 15px;">Trạng thái</th>
+                        </tr>
+                    </thead>
+                    <tbody id="historyTableBody">
+                        <tr>
+                            <td colspan="6" style="text-align: center; padding: 20px; color: #888;">Vui lòng chọn lớp học để xem lịch sử.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
     </main>
 
-    <script src="js/camera.js"></script>
-    <script src="js/api.js"></script>
-    <script src="js/app.js"></script>
+    <script>
+        // Xử lý chuyển Tab trên Giao diện
+        function switchTab(tabId) {
+            // 1. Khôi phục lại trạng thái hiển thị bằng class active
+            document.querySelectorAll('.tab-content').forEach(tab => {
+                tab.classList.remove('active');
+                tab.style.display = ''; 
+            });
+            
+            document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('active'));
+
+            // 2. Kích hoạt Tab được chọn
+            const targetTab = document.getElementById(tabId);
+            if (targetTab) {
+                targetTab.classList.add('active');
+            }
+
+            if (event && event.currentTarget) {
+                event.currentTarget.classList.add('active');
+            }
+
+            // 3. Dừng camera khi rời tab camera
+            if (tabId !== 'checkinTab' && typeof window.stopAutoScan === 'function') {
+                window.stopAutoScan();
+            }
+
+            // 💥 4. ĐỒNG BỘ LẠI TẤT CẢ DROPDOWN LỚP HỌC MỖI KHÍ CHUYỂN TAB
+            if (typeof loadAllClassDropdowns === 'function') {
+                loadAllClassDropdowns();
+            }
+
+            // 5. Gọi dữ liệu tương ứng với từng Tab
+            if (tabId === 'classTab' && typeof loadClassManagementList === 'function') {
+                loadClassManagementList();
+            }
+            
+            if (tabId === 'studentTab' && typeof loadStudentsList === 'function') {
+                loadStudentsList(); // 👈 Gọi tải lại bảng sinh viên (tên lớp mới trong bảng sẽ tự động ăn theo)
+            }
+
+            if (tabId === 'reportTab') {
+                if (typeof loadAttendanceHistory === 'function') loadAttendanceHistory();
+            }
+        }
+
+        // Xử lý Đăng xuất
+        function logout() {
+            localStorage.removeItem("access_token");
+            localStorage.removeItem("user_role");
+            window.location.href = "/login";
+        }
+
+        // Kiểm tra Token đăng nhập
+        if (!localStorage.getItem("access_token")) {
+            window.location.href = "/login";
+        }
+    </script>
+    <script src="/js/camera.js"></script>
+    <script src="/js/app.js"></script>
 </body>
 </html>

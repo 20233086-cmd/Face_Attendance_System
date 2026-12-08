@@ -1,9 +1,32 @@
-fastapi==0.115.0
-uvicorn[standard]==0.30.6
-sqlalchemy==2.0.35
-pymysql==1.1.1
-cryptography==43.0.1
-python-dotenv==1.0.1
-pydantic==2.9.2
-python-multipart==0.0.9
+# ===== Backend Core =====
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+python-multipart==0.0.20
+pydantic==2.10.4
+pydantic-settings==2.7.1
 
+# ===== Database (MySQL) =====
+sqlalchemy==2.0.36
+pymysql==1.1.1
+cryptography==44.0.0        # required by pymysql for auth plugins
+alembic==1.14.0             # migrations (khuyến nghị dùng khi schema thay đổi)
+
+# ===== Vector DB =====
+chromadb==0.5.23
+
+# ===== AI / Computer Vision =====
+opencv-python==4.10.0.84
+numpy==1.26.4
+insightface==0.7.3          # ArcFace recognition
+onnxruntime==1.20.1         # backend chạy model insightface (dùng onnxruntime-gpu nếu có CUDA)
+scikit-image==0.24.0        # hỗ trợ face alignment (TV1)
+
+# Detection (chọn 1 trong 2, hoặc dùng cả 2 để so sánh độ chính xác)
+retina-face==0.0.17         # RetinaFace
+ultralytics==8.3.55         # YOLOv8-face (nếu TV1 chọn hướng YOLO)
+
+# ===== Utils =====
+python-dotenv==1.0.1
+Pillow==11.1.0
+python-jose[cryptography]==3.3.0   # nếu cần JWT auth cho API sau này
+passlib[bcrypt]==1.7.4             # nếu cần hash mật khẩu admin
