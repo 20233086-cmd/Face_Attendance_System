@@ -1,4 +1,4 @@
-# Face Attendance System
+# Face Attendance System (Đã ngừng phát triển)
 
 Hệ thống điểm danh sinh viên bằng nhận diện khuôn mặt.
 
